@@ -1,0 +1,34 @@
+FROM python:3.10-slim-bookworm
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+
+WORKDIR /app
+
+# System deps for runtime (avoid heavy build chain to reduce apt failures)
+RUN apt-get -o Acquire::Retries=3 update \
+    && apt-get install -y --no-install-recommends \
+        curl \
+        libgl1 \
+        libglib2.0-0 \
+        libsm6 \
+        libxext6 \
+        libxrender1 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install CPU-only PyTorch and SAM dependencies
+RUN pip install --upgrade pip \
+    && pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu \
+    && pip install opencv-python pycocotools matplotlib
+
+# Copy repo and install
+COPY . /app
+RUN pip install -e .
+
+# Download a small checkpoint for demo
+RUN mkdir -p /models \
+    && curl -L -o /models/sam_vit_b_01ec64.pth \
+        https://dl.fbaipublicfiles.com/segment_anything/sam_vit_b_01ec64.pth
+
+CMD ["python", "scripts/amg.py", "--checkpoint", "/models/sam_vit_b_01ec64.pth", "--model-type", "vit_b", "--device", "cpu", "--input", "/app/assets/masks2.jpg", "--output", "/output"]
